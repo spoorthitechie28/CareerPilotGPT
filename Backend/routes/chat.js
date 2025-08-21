@@ -2,14 +2,12 @@
 
 import express from "express";
 import Thread from "../models/Thread.js";
-// --- CHANGE #1: Import the new Gemini function and change the path ---
 import getGeminiAPIResponse from "../utils/gemini.js";
 
 const router = express.Router();
 
-// No changes needed for the routes below, they remain the same.
-//test
-router.post("/test", async(req, res) => {
+// ------------------- TEST ROUTE -------------------
+router.post("/test", async (req, res) => {
     try {
         const thread = new Thread({
             threadId: "abc",
@@ -18,98 +16,98 @@ router.post("/test", async(req, res) => {
 
         const response = await thread.save();
         res.send(response);
-    } catch(err) {
+    } catch (err) {
         console.log(err);
-        res.status(500).json({error: "Failed to save in DB"});
+        res.status(500).json({ error: "Failed to save in DB" });
     }
 });
 
-//Get all threads
-router.get("/thread", async(req, res) => {
+// ------------------- GET ALL THREADS -------------------
+router.get("/thread", async (req, res) => {
     try {
-        const threads = await Thread.find({}).sort({updatedAt: -1});
-        //descending order of updatedAt...most recent data on top
+        const threads = await Thread.find({}).sort({ updatedAt: -1 });
         res.json(threads);
-    } catch(err) {
+    } catch (err) {
         console.log(err);
-        res.status(500).json({error: "Failed to fetch threads"});
+        res.status(500).json({ error: "Failed to fetch threads" });
     }
 });
 
-router.get("/thread/:threadId", async(req, res) => {
-    const {threadId} = req.params;
+// ------------------- GET MESSAGES OF ONE THREAD -------------------
+router.get("/thread/:threadId", async (req, res) => {
+    const { threadId } = req.params;
 
     try {
-        const thread = await Thread.findOne({threadId});
+        const thread = await Thread.findOne({ threadId });
 
-        if(!thread) {
-            res.status(404).json({error: "Thread not found"});
+        if (!thread) {
+            return res.status(404).json({ error: "Thread not found" });
         }
 
         res.json(thread.messages);
-    } catch(err) {
+    } catch (err) {
         console.log(err);
-        res.status(500).json({error: "Failed to fetch chat"});
+        res.status(500).json({ error: "Failed to fetch chat" });
     }
 });
 
+// ------------------- DELETE A THREAD -------------------
 router.delete("/thread/:threadId", async (req, res) => {
-    const {threadId} = req.params;
+    const { threadId } = req.params;
 
     try {
-        const deletedThread = await Thread.findOneAndDelete({threadId});
+        const deletedThread = await Thread.findOneAndDelete({ threadId });
 
-        if(!deletedThread) {
-            res.status(404).json({error: "Thread not found"});
+        if (!deletedThread) {
+            return res.status(404).json({ error: "Thread not found" });
         }
 
-        res.status(200).json({success : "Thread deleted successfully"});
-
-    } catch(err) {
+        res.status(200).json({ success: "Thread deleted successfully" });
+    } catch (err) {
         console.log(err);
-        res.status(500).json({error: "Failed to delete thread"});
+        res.status(500).json({ error: "Failed to delete thread" });
     }
 });
 
+// ------------------- CHAT ROUTE (Main) -------------------
+router.post("/chat", async (req, res) => {
+    const { threadId, message } = req.body;
 
-// This is the route we are updating
-router.post("/chat", async(req, res) => {
-    const {threadId, message} = req.body;
-
-    if(!threadId || !message) {
-        res.status(400).json({error: "missing required fields"});
+    // ✅ Fix #1: Validation with return
+    if (!threadId || !message) {
+        return res.status(400).json({ error: "Missing required fields" });
     }
 
     try {
-        let thread = await Thread.findOne({threadId});
+        let thread = await Thread.findOne({ threadId });
 
-        if(!thread) {
-            //create a new thread in Db
+        if (!thread) {
+            // ✅ Fix #2: Better default title
             thread = new Thread({
                 threadId,
-                title: message,
-                messages: [{role: "user", content: message}]
+                title: "New Chat",
+                messages: [{ role: "user", content: message }]
             });
         } else {
-            thread.messages.push({role: "user", content: message});
+            thread.messages.push({ role: "user", content: message });
         }
 
-        // --- CHANGE #2: Call the new Gemini function ---
+        // Call Gemini API
         const assistantReply = await getGeminiAPIResponse(message);
 
-        // --- CHANGE #3: IMPORTANT - Check if the API call was successful ---
+        // ✅ Fix #3: Safety check for Gemini response
         if (!assistantReply) {
             return res.status(500).json({ error: "Failed to get a response from the AI service." });
         }
 
-        thread.messages.push({role: "assistant", content: assistantReply});
+        thread.messages.push({ role: "assistant", content: assistantReply });
         thread.updatedAt = new Date();
 
         await thread.save();
-        res.json({reply: assistantReply});
-    } catch(err) {
+        res.json({ reply: assistantReply });
+    } catch (err) {
         console.log(err);
-        res.status(500).json({error: "something went wrong"});
+        res.status(500).json({ error: "Something went wrong" });
     }
 });
 
