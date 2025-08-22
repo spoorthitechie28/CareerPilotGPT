@@ -6,7 +6,7 @@ import mongoose from "mongoose";
 
 // Import route files
 import chatRoutes from "./routes/chat.js";
-import interviewRoutes from "./routes/interview.js";
+import interviewRoutes from "./routes/InterviewQuestion.js";
 import progressRoutes from "./routes/progress.js";
 import resumeRoutes from "./routes/resume.js";
 import aptitudeRoutes from "./routes/aptitude.js"; // ✅ Aptitude prep

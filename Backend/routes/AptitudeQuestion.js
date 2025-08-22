@@ -1,7 +1,7 @@
 // File: routes/aptitude.js
 import express from "express";
-import AptitudeQuestion from "../models/AptitudeQuestion.js"; // ✅ Mongoose model
-import { generateAptitudeQuestions } from "../utils/gemini.js"; // ✅ Gemini helper
+import AptitudeQuestion from "../models/AptitudeQuestion.js";
+import { generateAptitudeQuestions } from "../utils/gemini.js";
 
 const router = express.Router();
 
@@ -16,6 +16,30 @@ router.get("/", async (req, res) => {
   } catch (err) {
     console.error("❌ Fetch error:", err.message);
     res.status(500).json({ error: "Server error fetching questions" });
+  }
+});
+
+/**
+ * @route   POST /api/aptitude/manual
+ * @desc    Add aptitude questions manually
+ * @body    [{ question, options: {A,B,C,D}, answer, explanation }]
+ */
+router.post("/manual", async (req, res) => {
+  try {
+    const questions = req.body;
+
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: "Questions array required" });
+    }
+
+    const savedQuestions = await AptitudeQuestion.insertMany(questions);
+    res.json({
+      message: `✅ ${savedQuestions.length} manual questions added`,
+      questions: savedQuestions,
+    });
+  } catch (err) {
+    console.error("❌ Manual insert error:", err.message);
+    res.status(500).json({ error: "Failed to add questions manually" });
   }
 });
 
@@ -35,7 +59,7 @@ router.post("/generate", async (req, res) => {
     // ✅ Get questions from Gemini
     const rawResponse = await generateAptitudeQuestions(topic, count);
 
-    // ✅ Parse response (Gemini gives JSON text)
+    // ✅ Parse response
     let parsedQuestions;
     try {
       parsedQuestions = JSON.parse(rawResponse);
@@ -50,7 +74,7 @@ router.post("/generate", async (req, res) => {
     const savedQuestions = await AptitudeQuestion.insertMany(parsedQuestions);
 
     res.json({
-      message: `✅ ${savedQuestions.length} questions generated & saved`,
+      message: `✅ ${savedQuestions.length} AI-generated questions added`,
       questions: savedQuestions,
     });
   } catch (err) {

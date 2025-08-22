@@ -1,109 +1,67 @@
-import mongoose from "mongoose";
+// File: utils/gemini.js
 import "dotenv/config";
-import AptitudeQuestion from "./models/AptitudeQuestion.js";
-import InterviewQuestion from "./models/InterviewQuestion.js";
-import DSAQuestion from "./models/DSAQuestion.js";
-import fetch from "node-fetch";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
-// -------------------- Config --------------------
-const COMPANIES = ["TCS", "Wipro", "Infosys", "General"];
-const DIFFICULTIES = ["easy", "medium", "hard"];
-const MAX_QUESTIONS = 60; // total questions per category
+// ✅ Initialize Gemini client with API key
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
-// -------------------- Gemini API --------------------
-// Put your Gemini API key in the .env file:
-// GEMINI_API_KEY=YOUR_REAL_KEY
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-
-// Official Gemini endpoint
-const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent";
-
-// -------------------- Curated Questions --------------------
-const curatedAptitude = [ /* your 5 curated aptitude questions */ ];
-const curatedInterview = [ /* your 5 curated interview questions */ ];
-const curatedDSA = [ /* your 5 curated DSA questions */ ];
-
-// -------------------- Fetch from Gemini API --------------------
-async function fetchFromGemini(category, count) {
-  if (!GEMINI_API_KEY) {
-    console.warn(`⚠️ No Gemini API key found. Skipping fetch for ${category}.`);
-    return [];
-  }
-
+// ---------------- Gemini Wrapper ----------------
+const getGeminiAPIResponse = async (message, options = {}) => {
   try {
-    const response = await fetch(GEMINI_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${GEMINI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "gemini-1.5-flash-latest", // ✅ Use the correct Gemini model
-        contents: [
-          {
-            parts: [
-              {
-                text: `Generate ${count} ${category} questions with options and answers.`
-              }
-            ]
-          }
-        ],
-      }),
+    // ✅ Choose model (default: flash for fast responses)
+    const model = genAI.getGenerativeModel({
+      model: options.model || "gemini-1.5-flash-latest",
     });
 
-    const data = await response.json();
+    // ✅ Format prompt
+    const input =
+      typeof message === "string"
+        ? [{ text: message }]
+        : message; // allow structured content too
 
-    // Parsing logic here if needed
-    // For now, return empty array if parsing is complex
-    return [];
+    // ✅ Generate content
+    const result = await model.generateContent({
+      contents: [{ role: "user", parts: input }],
+      generationConfig: {
+        temperature: options.temperature ?? 0.7, // randomness
+        maxOutputTokens: options.maxTokens ?? 500, // limit tokens
+      },
+    });
+
+    // ✅ Extract text
+    const response = result?.response?.text?.() || null;
+    return response;
   } catch (err) {
-    console.error(`❌ Gemini API Error for ${category}:`, err.message);
-    return [];
-  }
-}
-
-// -------------------- Seed DB --------------------
-const seedDB = async () => {
-  try {
-    await mongoose.connect(process.env.MONGODB_URI);
-    console.log("✅ MongoDB Connected for Seeding");
-
-    // Clear old data
-    await AptitudeQuestion.deleteMany();
-    await InterviewQuestion.deleteMany();
-    await DSAQuestion.deleteMany();
-
-    // Insert curated questions first
-    await AptitudeQuestion.insertMany(curatedAptitude);
-    await InterviewQuestion.insertMany(curatedInterview);
-    await DSAQuestion.insertMany(curatedDSA);
-
-    // Insert remaining via Gemini if needed
-    const remainingApti = MAX_QUESTIONS - curatedAptitude.length;
-    const remainingInterv = MAX_QUESTIONS - curatedInterview.length;
-    const remainingDSA = MAX_QUESTIONS - curatedDSA.length;
-
-    if (remainingApti > 0) {
-      const geminiApti = await fetchFromGemini("Aptitude", remainingApti);
-      await AptitudeQuestion.insertMany(geminiApti);
-    }
-
-    if (remainingInterv > 0) {
-      const geminiInterv = await fetchFromGemini("Interview", remainingInterv);
-      await InterviewQuestion.insertMany(geminiInterv);
-    }
-
-    if (remainingDSA > 0) {
-      const geminiDSA = await fetchFromGemini("DSA", remainingDSA);
-      await DSAQuestion.insertMany(geminiDSA);
-    }
-
-    console.log("✅ Database Seeded Successfully with Hybrid Questions!");
-    process.exit();
-  } catch (err) {
-    console.error("❌ Seeding error:", err.message);
-    process.exit(1);
+    console.error("❌ Error calling Gemini API:", err.message);
+    return null; // fallback
   }
 };
 
-seedDB();
+// ---------------- Specialized Helpers ----------------
+
+// Generate aptitude questions dynamically
+export const generateAptitudeQuestions = async (topic, count = 5) => {
+  const prompt = `
+Generate ${count} multiple-choice aptitude questions on the topic "${topic}".
+Each question should have:
+1. The question text
+2. Four options (A, B, C, D)
+3. The correct answer
+4. A short explanation.
+Format as JSON array with keys: question, options, answer, explanation.
+  `;
+  return await getGeminiAPIResponse(prompt, { maxTokens: 800 });
+};
+
+// Generate interview-style theory + coding questions
+export const generateInterviewQuestions = async (subject, count = 5) => {
+  const prompt = `
+Generate ${count} interview questions for subject "${subject}".
+Include a mix of theory and coding questions where applicable.
+Format as JSON array with keys: question, answer.
+  `;
+  return await getGeminiAPIResponse(prompt, { maxTokens: 1000 });
+};
+
+// ---------------- Export ----------------
+export default getGeminiAPIResponse;
